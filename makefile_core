@@ -1,0 +1,442 @@
+# Core makefile for signalSim.
+
+
+# The current version.
+version = 0.3.12
+
+
+# If CC or MODE are not defined the following defaults will be used:
+
+CC ?= gcc
+MODE ?= release
+DYNMODE ?= dynamic
+PRINTEVO ?= false
+# Set PRINTEVO to true if you want to print the evolution graphs,
+# using OpenGL and Freeglut, which need to be installed.
+
+
+# Determine the platform. I'm not sure that OS is used anywhere though.
+
+ifeq ($(shell uname),Linux)
+    OS = Linux
+    LINKFLAGS += -lm
+else 
+ifeq ($(shell uname),WindowsNT)
+    OS = WindowsNT
+else 
+ifeq ($(shell uname),SunOS)
+    OS = SunOS
+    LINKFLAGS += -lm
+endif 
+endif 
+endif
+
+
+# OpenGL and Freeglut flags.
+ifeq ($(PRINTEVO),true)
+    LINKFLAGS += -lglut
+    CFLAGS +=  \
+	      -D PrintEvo
+endif
+
+
+# Set the common C flags.
+
+ifeq ($(CC),gcc)
+
+CFLAGS +=                                \
+	-std=c17 -pedantic               \
+	-fstrict-aliasing                \
+	-Wall                            \
+	-Wno-parentheses                 \
+	-Wformat-nonliteral              \
+	-Wformat-security                \
+	-Wformat=2                       \
+	-Wunknown-pragmas                \
+	-W                               \
+	-Wundef                          \
+	-Wshadow                         \
+	-Wpointer-arith                  \
+	-Wbad-function-cast              \
+	-Wcast-qual                      \
+	-Wcast-align                     \
+	-Wno-sign-compare                \
+	-Waggregate-return               \
+	-Wstrict-prototypes              \
+	-Wmissing-prototypes             \
+	-Wmissing-declarations           \
+	-Wredundant-decls                \
+	-Wnested-externs                 \
+	-Wdisabled-optimization          \
+	-Wno-implicit-fallthrough        \
+	-D sigSimOS_$(OS)                \
+	-D 'sigSimVersion="$(version)"'
+
+# The annoying gcc flag -Wparentheses is included in the -Wall flag, resulting
+# in warnings about e.g. standard use of && and || precedence. Hence it is
+# turned of explicitly. However, -Wparentheses also includes some sensible
+# warnings so it might be good to occasionally turn it on.
+#   Beg the gcc people to fix their broken warnings!
+
+#	-Winline
+#	-Wwrite-strings
+# -Wconversion gives weird warnings!
+
+else
+ifeq ($(CC),icc)
+
+CFLAGS +=                                 \
+	-std=c99 -w2 -Wall -wd810         \
+	-D 'sigSimVersion="$(version)"'
+
+
+# You might be drowned in
+# #810 warnings from icc if that particular warning isn't turned off.
+
+else
+
+endif
+endif
+
+
+# Set different flags for different compile modes. Only one mode is built.
+
+# Release flags.
+
+ifeq ($(CC),gcc)
+
+CRELEASEFLAGS +=                   \
+	-O3                        \
+	-fstrict-aliasing          \
+	-ffast-math                \
+	-fgcse                     \
+	-fexpensive-optimizations  \
+	-finline-functions         \
+	-fomit-frame-pointer       \
+	-fschedule-insns           \
+	-fschedule-insns2          \
+	-D NDEBUG                  
+	
+#	-D OpenMP -fopenmp
+# OpenMP might slow down the program a lot on things
+# that should be to some extent embarrassingly parallelizable.
+
+# What about these flags?
+#	-march=??
+#	-march=AMD???
+#	-funroll-all-loops
+#	-fsingle-precision-constant
+#	-fargument-noalias
+#	-fargument-noalias-global
+
+#	-g
+
+#	-fbranch-probabilities
+#	-fprofile-arcs
+
+# To enable profiling do:
+#   1) Compile with -fprofile-arcs.
+#   2) Run the program on a sample.
+#   3) Compile with -fbranch-probabilities.
+
+# -g is used together with e.g. cachegrind.
+
+else
+ifeq ($(CC),icc)
+
+CRELEASEFLAGS +=              \
+	-O3                   \
+	-D NDEBUG
+
+else
+
+endif
+endif
+
+
+
+# Debug flags.
+
+ifeq ($(CC),gcc)
+
+#-O
+CDEBUGFLAGS += -Og -g
+
+
+else
+ifeq ($(CC),icc)
+
+CDEBUGFLAGS += -O -g
+
+
+else
+
+endif
+endif
+
+
+
+# Profiling flags.
+
+ifeq ($(CC),gcc)
+
+CPROFILEFLAGS +=                   \
+	-Og -pg                    \
+	-D NDEBUG                  \
+	-fstrict-aliasing          \
+	-ffast-math                \
+	-fgcse                     \
+	-fexpensive-optimizations  \
+	-fschedule-insns           \
+	-fschedule-insns2
+
+#	-fprofile-arcs -ftest-coverage
+
+
+else
+ifeq ($(CC),icc)
+
+CPROFILEFLAGS +=              \
+	-O2 -p -g             \
+	-prof_genx
+
+else
+
+endif
+endif
+
+
+
+# Set flags depending on the compiling mode.
+
+ifeq ($(MODE),debug)
+    CFLAGS += $(CDEBUGFLAGS)
+else
+ifeq ($(MODE),profile)
+    CFLAGS += $(CPROFILEFLAGS)
+else
+ifeq ($(MODE),release)
+    CFLAGS += $(CRELEASEFLAGS)
+endif
+endif
+endif
+
+
+
+# Set flags depending on the static/dynamic flag.
+ifeq ($(DYNMODE),static)
+ifeq ($(CC),icc)
+    # What is the icc flag???
+    CFLAGS += -static
+else
+    CFLAGS += --static
+endif
+endif
+
+
+
+# AssertionLevel determines how expensive assertions are made. At 0, no
+# assertions are made and NDEBUG will be defined. At 1, NDEBUG will not be
+# defined and ordinary assertions made by assert() are made. At 2, assert2()
+# assertions, which are more expensive to perform than plain assertions, will
+# be made in addition to assert() assertions. At 3, assert3() assertions and
+# all level 2 assertions will be made. And so on...
+#   If NDEBUG is defined, no assertions will be made regardless of assertLevel
+# and AssertionLevel.
+assertLevel = 4
+
+ifeq ($(assertLevel),0)
+    CFLAGS += -D NDEBUG
+endif
+
+CFLAGS += -D AssertionLevel=$(assertLevel)
+
+# If you don't want to use getopt, uncomment the line below.
+#CFLAGS += -D NoGetopt
+
+
+
+# The directory where the object files are.
+objDir = objects
+
+# API (or non-main) library objects.
+objNames = sigSim.o options.o common.o printEvo.o
+objs = $(foreach f, $(objNames), $(objDir)/$(f))
+
+# signalSim objects.
+objects = $(objDir)/signalSim.o $(objs)
+
+
+# Fix the default rule. The objects directory is created for github.
+#$(objDir)/%.o: %.c
+#	$(CC) -c $(CFLAGS) $< -o $@
+$(objDir)/%.o: %.c
+	@mkdir -p $(objDir)
+	$(CC) -c $(CFLAGS) $< -o $@
+
+
+
+# Files included in a distribution.
+distFiles =     *.[ch]                                     \
+	            Makefile makefile_core                     \
+	            makefile_gcc_debug makefile_gcc_profile    \
+	            makefile_gcc_release                       \
+	            makefile_gcc_debug_static                  \
+	            makefile_gcc_profile_static                \
+	            makefile_gcc_release_static                \
+	            makefile_icc_debug makefile_icc_profile    \
+	            makefile_icc_release                       \
+	            makefile_icc_debug_static                  \
+	            makefile_icc_profile_static                \
+	            makefile_icc_release_static                \
+	            README INSTALL LICENSE                     \
+	            configure
+
+
+.PHONY: clean
+
+all: signalSim ;
+
+signalSim: $(objects)
+		$(CC) -o signalSim $(CFLAGS) $(objects)  \
+                                      $(LINKFLAGS)
+	            ar -rc $(objDir)/libsigsim.a $(objs)
+
+api: $(objs)
+	ar -rc $(objDir)/libsigsim.a $(objs)
+
+clean:
+	rm -f $(objDir)/*.o $(objDir)/libsigsim.a signalSim  \
+              signalSimOneFile
+
+
+#dirs
+#	mkdir objects
+
+
+# Make a gzipped tar distribution with a signalSim parent directory.
+# I.e. the files are packed under a signalSim directory.
+dist:
+	rm -rf signalSim_$(version)
+	mkdir signalSim_$(version)
+	mkdir signalSim_$(version)/objects
+	cp -a $(distFiles) signalSim_$(version)
+	tar -cf signalSim_$(version).tar          \
+                signalSim_$(version)
+	gzip -f signalSim_$(version).tar
+	rm -rf signalSim_$(version)
+	cp -p signalSim_$(version).tar.gz signalSim.tar.gz
+
+# Make a gzipped tar distribution with a signalSim parent directory.
+# I.e. the files are packed under a signalSim directory.
+# With a fixed tar name.
+dst:
+	rm -rf signalSim_$(version)
+	mkdir signalSim_$(version)
+	mkdir signalSim_$(version)/objects
+	cp -a $(distFiles) signalSim_$(version)
+	tar -cf signalSim.tar          \
+                signalSim_$(version)
+	gzip -f signalSim.tar
+	rm -rf signalSim_$(version)
+
+# Make a gzipped flat tar distribution with no signalSim parent
+# directory. I.e. the files are packed at top level under no
+# signalSim directory.
+#   Pack the files under a signalSim directory instead???!!
+flatdist:
+	tar -cf signalSim.tar $(distFiles)
+	gzip -f signalSim.tar
+
+# Make a backup.
+backup: flatdist
+	mount /mnt/floppy
+	cp -p signalSim.tar.gz /mnt/floppy/
+
+# Make a temporary backup.
+tmpbackup:
+	tar -cf tmpdres.tar *.[ch] makefile_core
+	gzip -f tmpdres.tar
+	mount /mnt/floppy
+	cp -p tmpdres.tar.gz /mnt/floppy
+
+# Make and mail a dist.
+distmail: dist
+	echo "signalSim_$(version)" |                \
+          mutt -a signalSim_$(version).tar.gz -s     \
+            "signalSim_$(version)" daniel.vallstrom@gmail.com
+
+
+# Make a freak signalSim version where all the c-files are put into one big file.
+onefile:
+	$(CC) $(CFLAGS) -o signalSimOneFile  \
+                           signalSimPutInOneFile.c $(LINKFLAGS)
+
+
+# Do a diff of a file $ and its backup version.
+# How to do this??? Is is possible to use a variable argument $?
+#diff:
+#	tar -xzf signalSim.tar.gz $ -O | diff --minimal $ -
+
+
+# Create references.
+tags:
+	 ctags *.[ch]
+
+
+# Shortcut commands bringing everything into this file for reference:
+
+gccdebug:
+	make -f makefile_gcc_debug
+
+gccprint:
+	make -f makefile_gcc_release_print
+
+gccprofile:
+	make -f makefile_gcc_profile
+
+gccrelease:
+	make -f makefile_gcc_release
+
+iccdebug:
+	make -f makefile_icc_debug
+
+iccprofile:
+	make -f makefile_icc_profile
+
+iccrelease:
+	make -f makefile_icc_release
+
+
+# Installs signalSim. Fix this!!
+install:
+	mkdir -p /usr/local/lib
+	cp -pu $(objDir)/libsigsim.a /usr/local/lib/libsigsim.a
+	mkdir -p /usr/local/include
+	cp -pu sigSim.h /usr/local/include/sigSim.h
+	mkdir -p /usr/local/bin
+	cp -pu signalSim /usr/local/bin/signalSim
+
+uninstall:
+	rm -f /usr/local/lib/libsigsim.a
+	rm -f /usr/local/include/sigSim.h
+	rm -f /usr/local/bin/signalSim
+
+
+# Generate dependencies. Use "make -s deps", at least if gcc is the default.
+# Otherwise use any gcc make file, e.g. "make -s deps -f makefile_gcc_debug".
+deps:
+	$(CC) $(CFLAGS) -MM -MT '$$(objDir)/signalSim.o' signalSim.c
+	$(CC) $(CFLAGS) -MM -MT '$$(objDir)/sigSim.o'    sigSim.c
+	$(CC) $(CFLAGS) -MM -MT '$$(objDir)/options.o'   options.c
+	$(CC) $(CFLAGS) -MM -MT '$$(objDir)/common.o'    common.c
+	$(CC) $(CFLAGS) -MM -MT '$$(objDir)/printEvo.o'  printEvo.c
+
+# Dependencies. Dependencies can be generated with "make -s deps" or something
+# like that. See deps above.
+$(objDir)/signalSim.o: signalSim.c sigSim.h options.h common.h printEvo.h
+$(objDir)/sigSim.o: sigSim.c sigSim.h common.h compilerMacros.h
+$(objDir)/options.o: options.c options.h sigSim.h common.h
+$(objDir)/common.o: common.c common.h compilerMacros.h
+$(objDir)/printEvo.o: printEvo.c printEvo.h sigSim.h common.h
+
