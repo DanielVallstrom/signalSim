@@ -23,7 +23,7 @@ This program simulates the signaling evolution model from:
 *Royal Society Open Science*, 9(10):220335, 2022.
 https://doi.org/10.1098/rsos.220335
 
-Related work using this simulation:
+Related work presenting this simulation:
 https://arxiv.org/abs/2404.03685
 
 ## License
